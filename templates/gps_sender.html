@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>GPS Sender</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <h3>GPS Sender</h3>
+  <p id="status">Waiting for location...</p>
+  <pre id="log"></pre>
+
+<script>
+const log = (msg) => {
+  document.getElementById("log").textContent += msg + "\n";
+};
+
+let last = null;
+function estSpeedKmh(prev, curr) {
+  if (!prev) return null;
+  const R = 6371000.0; // meters
+  const toRad = d => d * Math.PI / 180;
+  const dlat = toRad(curr.latitude - prev.latitude);
+  const dlon = toRad(curr.longitude - prev.longitude);
+  const a = Math.sin(dlat/2)**2 +
+            Math.cos(toRad(prev.latitude)) * Math.cos(toRad(curr.latitude)) *
+            Math.sin(dlon/2)**2;
+  const d = 2 * R * Math.asin(Math.sqrt(a)); // meters
+  const dt = (curr.timestamp - prev.timestamp) / 1000.0;
+  if (dt <= 0) return null;
+  return (d/dt) * 3.6; // km/h
+}
+
+function startSender(serverUrl) {
+  if (!navigator.geolocation) {
+    alert("Geolocation not supported");
+    return;
+  }
+
+  navigator.geolocation.watchPosition(async (pos) => {
+    const { latitude, longitude, speed } = pos.coords;
+    const curr = { latitude, longitude, timestamp: pos.timestamp };
+
+    let speedKmh = (speed == null) ? null : (speed * 3.6);
+    if (speedKmh == null) {
+      const s = estSpeedKmh(last, curr);
+      if (s != null) speedKmh = s;
+    }
+    last = curr;
+
+    try {
+      const r = await fetch(serverUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat: latitude, lng: longitude, speed_kmh: speedKmh || 0.0 })
+      });
+      const j = await r.json();
+      log(`Sent: lat=${latitude.toFixed(6)} lng=${longitude.toFixed(6)} speed=${(speedKmh||0).toFixed(1)} ok=${j.ok}`);
+      document.getElementById("status").innerText =
+        `Last sent → Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}, Speed: ${(speedKmh||0).toFixed(1)} km/h`;
+    } catch (e) {
+      log("Send error: " + e.message);
+    }
+  }, (err) => {
+    log("Geo error: " + err.message);
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+}
+
+
+//  const serverUrl
+const serverUrl = "http://127.0.0.1:5055/loc";
+
+
+
+// If using ngrok: "https://xyz123.ngrok-free.app/loc"
+startSender(serverUrl);
+</script>
+</body>
+</html>
+
+

@@ -1,0 +1,6 @@
+flask
+requests
+opencv-python
+mediapipe
+pyttsx3
+simpleaudio
